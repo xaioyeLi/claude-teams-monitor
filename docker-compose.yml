@@ -1,0 +1,16 @@
+version: '3.8'
+services:
+  teams-monitor:
+    build: .
+    ports:
+      - "3456:3456"
+    volumes:
+      # Mount your local .claude directory
+      # Linux/Mac:
+      - ${HOME}/.claude:/data/.claude:ro
+      # Windows (uncomment and adjust):
+      # - C:/Users/YourName/.claude:/data/.claude:ro
+    environment:
+      - CLAUDE_DIR=/data/.claude
+      - PORT=3456
+    restart: unless-stopped

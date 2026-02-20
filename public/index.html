@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Claude Teams Monitor</title>
+<style>
+/* Theme variables */
+:root {
+  --bg-primary: #1a1a2e; --bg-secondary: #16162a; --bg-tertiary: #1a1a30;
+  --bg-detail: #1e1e36; --bg-card: #252545; --bg-input: #12122a;
+  --bg-code: #0d0d1a; --bg-user-msg: #1a2a1a;
+  --border: #2a2a4a; --border-light: #1e1e38; --border-active: #3a3a5a;
+  --text-primary: #e0e0e0; --text-secondary: #d4d4d4; --text-muted: #888;
+  --text-dim: #666; --text-faint: #555;
+  --accent: #f0883e; --accent-bg: #f0883e22;
+  --blue: #388bfd; --green: #3fb950; --yellow: #d29922; --red: #f85149;
+  --scrollbar: #3a3a5a; --scrollbar-hover: #4a4a6a;
+  --gradient-card: #252545; --gradient-detail: #1e1e36;
+  --human-msg-text: #b8e6b8;
+}
+[data-theme="light"] {
+  --bg-primary: #f5f5f7; --bg-secondary: #eaeaef; --bg-tertiary: #ededf2;
+  --bg-detail: #ffffff; --bg-card: #f0f0f5; --bg-input: #ffffff;
+  --bg-code: #f8f8fa; --bg-user-msg: #e8f5e9;
+  --border: #d0d0d8; --border-light: #e0e0e8; --border-active: #c0c0cc;
+  --text-primary: #1a1a2e; --text-secondary: #333; --text-muted: #666;
+  --text-dim: #888; --text-faint: #aaa;
+  --accent: #e07020; --accent-bg: #e0702015;
+  --blue: #2563eb; --green: #16a34a; --yellow: #ca8a04; --red: #dc2626;
+  --scrollbar: #c0c0cc; --scrollbar-hover: #a0a0b0;
+  --gradient-card: #f0f0f5; --gradient-detail: #ffffff;
+  --human-msg-text: #2d6a2d;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: var(--bg-primary); color: var(--text-secondary); min-height: 100vh; }
+.app { display: flex; height: 100vh; padding-top: 40px; }
+
+/* Top nav */
+.top-nav { position: fixed; top: 0; left: 0; right: 0; height: 40px; background: var(--bg-input); border-bottom: 1px solid var(--border); display: flex; align-items: center; padding: 0 16px; z-index: 100; gap: 12px; }
+.nav-title { font-size: 14px; font-weight: 700; color: var(--text-primary); margin-right: 12px; }
+.nav-tab { padding: 6px 16px; border-radius: 6px; font-size: 13px; color: var(--text-muted); cursor: pointer; text-decoration: none; transition: all 0.12s; }
+.nav-tab:hover { color: var(--text-secondary); background: var(--border); }
+.nav-tab.active { color: var(--accent); background: var(--accent-bg); }
+.nav-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+
+/* Column 1: Teams list */
+.col-teams { width: 280px; min-width: 280px; background: var(--bg-secondary); border-right: 1px solid var(--border); display: flex; flex-direction: column; }
+.col-teams-header { padding: 16px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 8px; }
+.col-teams-header h2 { font-size: 15px; color: var(--text-primary); }
+.col-teams-header .count { background: var(--border-active); color: var(--text-muted); font-size: 11px; padding: 2px 8px; border-radius: 10px; }
+.teams-list { flex: 1; overflow-y: auto; }
+.sse-indicator { width: 6px; height: 6px; border-radius: 50%; margin-left: auto; flex-shrink: 0; }
+.sse-indicator.on { background: var(--green); }
+.sse-indicator.off { background: var(--red); }
+
+.team-item { padding: 10px 16px; cursor: pointer; border-bottom: 1px solid var(--border-light); transition: background 0.12s; display: flex; align-items: center; gap: 10px; }
+.team-item:hover { background: var(--bg-tertiary); }
+.team-item.active { background: var(--border); border-left: 3px solid var(--accent); }
+.team-item .team-icon { width: 32px; height: 32px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; color: #fff; flex-shrink: 0; position: relative; }
+.health-dot { position: absolute; bottom: -2px; right: -2px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--bg-secondary); }
+.health-dot.running { background: var(--green); }
+.health-dot.idle { background: var(--yellow); }
+.health-dot.stopped { background: #6e7681; }
+.team-item .team-info { flex: 1; min-width: 0; }
+.team-item .team-name { font-size: 13px; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.team-item .team-name .custom { color: var(--accent); }
+.team-item .team-meta { font-size: 11px; color: var(--text-muted); margin-top: 2px; display: flex; gap: 8px; }
+.team-item .team-id-label { font-size: 10px; color: var(--text-faint); margin-top: 1px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: monospace; }
+.team-item .team-id-label:hover { color: var(--accent); }
+.health-label { font-size: 9px; padding: 1px 6px; border-radius: 4px; font-weight: 600; flex-shrink: 0; }
+.health-label.running { background: #3fb95022; color: var(--green); }
+.health-label.idle { background: #d2992222; color: var(--yellow); }
+.health-label.stopped { background: #6e768122; color: #6e7681; }
+/* Tooltip for health status */
+.health-label[title] { cursor: help; }
+
+/* Column 2: Members */
+.col-members { width: 220px; min-width: 220px; background: var(--bg-tertiary); border-right: 1px solid var(--border); display: flex; flex-direction: column; }
+.col-members-header { padding: 14px 16px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+.members-list { flex: 1; overflow-y: auto; }
+.member-item { padding: 10px 16px; cursor: pointer; display: flex; align-items: center; gap: 10px; transition: background 0.12s; border-bottom: 1px solid var(--border-light); }
+.member-item:hover { background: var(--bg-card); }
+.member-item.active { background: var(--border); }
+.member-avatar { width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: #fff; flex-shrink: 0; }
+.member-info { flex: 1; min-width: 0; }
+.member-name { font-size: 13px; color: var(--text-primary); font-weight: 600; }
+.member-role { font-size: 11px; color: var(--text-muted); margin-top: 1px; }
+.member-role-badge { font-size: 9px; padding: 1px 6px; border-radius: 4px; margin-left: 4px; font-weight: 600; }
+.badge-lead { background: #f0883e33; color: var(--accent); }
+.badge-plan { background: #a371f733; color: #a371f7; }
+.badge-explore { background: #3fb95033; color: var(--green); }
+.badge-review { background: #388bfd33; color: var(--blue); }
+
+/* Column 3: Messages */
+.col-messages { flex: 1; display: flex; flex-direction: column; background: var(--bg-detail); }
+.col-messages-header { padding: 14px 20px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+.col-messages-header .member-title { font-size: 15px; font-weight: 600; color: var(--text-primary); }
+.col-messages-header .msg-count { font-size: 12px; color: var(--text-muted); }
+.col-messages-header .actions { display: flex; gap: 8px; align-items: center; }
+.messages-area { flex: 1; overflow-y: auto; padding: 16px 20px; }
+
+/* Message input bar */
+.msg-input-bar { padding: 12px 20px; border-top: 1px solid var(--border); display: flex; gap: 8px; background: var(--bg-tertiary); align-items: center; position: relative; }
+.msg-input-bar .send-target { font-size: 12px; color: var(--accent); font-weight: 600; white-space: nowrap; }
+.msg-input-bar input { flex: 1; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border-active); background: var(--bg-secondary); color: var(--text-secondary); font-size: 13px; }
+.msg-input-bar input:focus { outline: none; border-color: var(--accent); }
+.msg-input-bar input:disabled { opacity: 0.4; cursor: not-allowed; }
+.msg-input-bar button { padding: 8px 16px; border-radius: 8px; border: none; background: var(--accent); color: #fff; font-size: 13px; cursor: pointer; font-weight: 600; }
+.msg-input-bar button:hover { background: #e07830; }
+.msg-input-bar button:disabled { opacity: 0.4; cursor: not-allowed; background: #6e7681; }
+.msg-input-bar .offline-hint { font-size: 11px; color: var(--red); }
+
+/* @ mention dropdown */
+.mention-dropdown { position: absolute; bottom: 100%; left: 80px; background: var(--bg-detail); border: 1px solid var(--border-active); border-radius: 8px; max-height: 200px; overflow-y: auto; z-index: 100; min-width: 180px; box-shadow: 0 -4px 16px rgba(0,0,0,0.4); display: none; }
+.mention-dropdown.show { display: block; }
+.mention-item { padding: 8px 14px; cursor: pointer; font-size: 13px; color: var(--text-secondary); display: flex; align-items: center; gap: 8px; }
+.mention-item:hover, .mention-item.selected { background: var(--border); color: var(--accent); }
+.mention-item .m-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+
+/* Message bubbles */
+.msg-item { margin-bottom: 16px; display: flex; gap: 10px; }
+.msg-item.human-msg { flex-direction: row-reverse; }
+.msg-item.human-msg .msg-content { align-items: flex-end; }
+.msg-item.human-msg .msg-header { flex-direction: row-reverse; }
+.msg-item.human-msg .msg-body { background: var(--bg-user-msg); border: 1px solid #3fb95033; border-radius: 12px 12px 2px 12px; padding: 8px 12px; color: var(--human-msg-text); }
+.msg-avatar { width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #fff; flex-shrink: 0; margin-top: 2px; }
+.msg-content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.msg-header { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; flex-wrap: wrap; }
+.msg-sender { font-size: 13px; font-weight: 600; }
+.msg-time { font-size: 11px; color: var(--text-dim); }
+.msg-type-tag { font-size: 9px; padding: 1px 6px; border-radius: 4px; background: var(--border-active); color: var(--accent); font-weight: 600; }
+.msg-body { font-size: 13px; line-height: 1.65; color: var(--text-secondary); white-space: pre-wrap; word-break: break-word; }
+.msg-body.collapsed { max-height: 150px; overflow: hidden; position: relative; }
+.msg-body.collapsed::after { content: ''; position: absolute; bottom: 0; left: 0; right: 0; height: 50px; background: linear-gradient(transparent, var(--gradient-detail)); pointer-events: none; }
+.expand-btn { font-size: 12px; color: #58a6ff; cursor: pointer; margin-top: 4px; display: inline-block; }
+.expand-btn:hover { text-decoration: underline; }
+
+/* Structured message cards */
+.struct-card { background: var(--bg-card); border: 1px solid var(--border-active); border-radius: 8px; padding: 12px 14px; margin-top: 4px; }
+.struct-card.status { border-left: 3px solid var(--accent); }
+.struct-card.task { border-left: 3px solid var(--blue); }
+.struct-card.shutdown { border-left: 3px solid var(--red); }
+.struct-card.completed { border-left: 3px solid var(--green); }
+.struct-card .card-title { font-size: 13px; font-weight: 600; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
+.struct-card .card-body { font-size: 12px; color: var(--text-muted); }
+.dm-badge { font-size: 9px; padding: 1px 5px; border-radius: 3px; background: #58a6ff33; color: var(--blue); font-weight: 600; }
+.human-badge { font-size: 9px; padding: 1px 5px; border-radius: 3px; background: #3fb95033; color: var(--green); font-weight: 600; }
+
+/* Empty states */
+.empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; color: var(--text-faint); }
+.empty-state .icon { font-size: 40px; margin-bottom: 12px; }
+.empty-state p { font-size: 13px; }
+
+/* Buttons */
+.btn { padding: 5px 12px; border-radius: 6px; border: 1px solid var(--border-active); background: var(--border); color: var(--text-secondary); font-size: 11px; cursor: pointer; transition: all 0.12s; }
+.btn:hover { background: var(--border-active); }
+.btn.active { background: var(--accent-bg); color: var(--accent); border-color: #f0883e55; }
+.tab-pills { display: flex; gap: 4px; }
+.tab-pill { padding: 4px 12px; border-radius: 14px; font-size: 11px; cursor: pointer; color: var(--text-muted); background: transparent; border: 1px solid var(--border-active); transition: all 0.12s; }
+.tab-pill:hover { color: var(--text-secondary); }
+.tab-pill.active { background: var(--accent-bg); color: var(--accent); border-color: #f0883e55; }
+
+/* Rename modal */
+.modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center; z-index: 100; }
+.modal { background: var(--bg-detail); border: 1px solid var(--border-active); border-radius: 12px; padding: 24px; width: 380px; }
+.modal h3 { margin-bottom: 14px; color: var(--text-primary); font-size: 15px; }
+.modal input { width: 100%; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border-active); background: var(--bg-secondary); color: var(--text-secondary); font-size: 13px; margin-bottom: 14px; }
+.modal input:focus { outline: none; border-color: var(--accent); }
+.modal .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn-primary:hover { background: #e07830; }
+
+/* Grid / Canvas layout */
+.grid-container { display: none; flex: 1; position: relative; overflow: hidden; background: var(--bg-code); }
+.grid-container.active { display: flex; flex-direction: column; }
+.grid-toolbar { display: flex; gap: 6px; padding: 8px 12px; background: var(--bg-input); border-bottom: 1px solid var(--border); align-items: center; flex-shrink: 0; flex-wrap: wrap; }
+.grid-toolbar .toolbar-label { font-size: 11px; color: var(--text-dim); margin-right: 4px; }
+.grid-toolbar .btn { font-size: 11px; }
+.grid-toolbar .add-panel-btn { background: var(--bg-tertiary); border: 1px dashed var(--border-active); color: var(--text-muted); }
+.grid-toolbar .add-panel-btn:hover { border-color: var(--accent); color: var(--accent); }
+.grid-canvas { flex: 1; position: relative; overflow: auto; }
+.grid-canvas.auto-layout { display: grid; gap: 6px; padding: 6px; }
+.grid-canvas.free-layout { display: block; }
+
+.grid-panel { background: var(--bg-primary); border-radius: 10px; display: flex; flex-direction: column; overflow: hidden; transition: box-shadow 0.2s; }
+.grid-canvas.auto-layout .grid-panel { min-height: 0; }
+.grid-canvas.free-layout .grid-panel { position: absolute; min-width: 340px; min-height: 260px; }
+.grid-panel:hover { box-shadow: 0 0 0 1px rgba(255,255,255,0.08); }
+.grid-panel.focused { box-shadow: 0 0 0 2px rgba(240,136,62,0.53); }
+.grid-panel.dragging { opacity: 0.85; z-index: 50; box-shadow: 0 8px 32px rgba(0,0,0,0.5); }
+
+/* Keyboard shortcut hint bar */
+.shortcut-hint-bar { display: flex; gap: 10px; padding: 4px 12px; background: var(--bg-code); border-top: 1px solid var(--border); font-size: 10px; color: var(--text-faint); align-items: center; flex-shrink: 0; }
+.shortcut-hint-bar kbd { display: inline-block; padding: 1px 5px; border-radius: 3px; border: 1px solid var(--border-active); background: var(--border); color: var(--text-muted); font-family: monospace; font-size: 10px; margin: 0 2px; }
+.shortcut-hint-bar .focused-label { color: var(--accent); font-weight: 600; margin-right: 4px; }
+.grid-panel-header { padding: 8px 12px; display: flex; align-items: center; gap: 8px; cursor: grab; flex-shrink: 0; border-bottom: 2px solid; }
+.grid-panel-header:active { cursor: grabbing; }
+.grid-panel-header .panel-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.grid-panel-header .panel-title { font-size: 13px; font-weight: 700; flex: 1; }
+.grid-panel-header .panel-count { font-size: 10px; color: var(--text-muted); background: var(--border); padding: 1px 7px; border-radius: 8px; }
+.grid-panel-header .agent-status { font-size: 10px; padding: 1px 8px; border-radius: 8px; white-space: nowrap; animation: none; }
+.agent-status.status-working { color: #f0c040; background: #f0c04022; animation: pulse-status 1.5s ease-in-out infinite; }
+.agent-status.status-waiting { color: var(--blue); background: #58a6ff22; animation: pulse-status 2s ease-in-out infinite; }
+.agent-status.status-idle { color: var(--text-muted); background: #88888822; }
+.agent-status.status-done { color: var(--green); background: #3fb95022; }
+.agent-status.status-warning { color: var(--red); background: #f8514922; animation: pulse-status 1s ease-in-out infinite; }
+@keyframes pulse-status { 0%,100% { opacity: 1; } 50% { opacity: 0.5; } }
+.grid-panel-header .panel-close { cursor: pointer; color: var(--text-dim); font-size: 14px; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; border-radius: 4px; }
+.grid-panel-header .panel-close:hover { color: var(--red); background: #f8514922; }
+.grid-panel-header .panel-recover { cursor: pointer; color: var(--text-dim); font-size: 13px; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; border-radius: 4px; }
+.grid-panel-header .panel-recover:hover { color: var(--green); background: #3fb95022; }
+.grid-panel-body { flex: 1; overflow-y: auto; padding: 10px; min-height: 0; }
+
+/* Grid panel input bar */
+.grid-panel-input { padding: 6px 10px; border-top: 1px solid var(--border); display: flex; gap: 6px; align-items: center; flex-shrink: 0; position: relative; flex-wrap: wrap; }
+.grid-panel-input input { flex: 1; min-width: 120px; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border-active); background: var(--bg-secondary); color: var(--text-secondary); font-size: 12px; }
+.grid-panel-input input:focus { outline: none; border-color: var(--accent); }
+.grid-panel-input input:disabled { opacity: 0.4; }
+.grid-panel-input button { padding: 6px 10px; border-radius: 6px; border: none; background: var(--accent); color: #fff; font-size: 11px; cursor: pointer; font-weight: 600; }
+.grid-panel-input button:hover { background: #e07830; }
+.grid-panel-input button:disabled { opacity: 0.4; cursor: not-allowed; background: #6e7681; }
+
+/* Resize handle for free layout — enlarged hit area */
+.resize-handle { position: absolute; bottom: -4px; right: -4px; width: 28px; height: 28px; cursor: nwse-resize; z-index: 20; }
+.resize-handle::after { content: ''; position: absolute; bottom: 6px; right: 6px; width: 10px; height: 10px; border-right: 2px solid var(--text-dim); border-bottom: 2px solid var(--text-dim); }
+.resize-handle:hover::after { border-color: var(--accent); }
+/* Allow resize handle to overflow panel */
+.grid-canvas.free-layout .grid-panel { overflow: visible; }
+.grid-canvas.free-layout .grid-panel-body { overflow-y: auto; }
+
+/* Sent message bubble (optimistic insert) */
+.sent-bubble { display: flex; gap: 8px; padding: 6px 10px; margin: 4px 0; background: var(--bg-user-msg); border: 1px solid #3fb95033; border-radius: 8px; animation: sentFadeIn 0.3s; }
+.sent-bubble .sent-avatar { width: 24px; height: 24px; border-radius: 50%; background: var(--green); display: flex; align-items: center; justify-content: center; font-size: 10px; flex-shrink: 0; }
+.sent-bubble .sent-text { flex: 1; font-size: 12px; color: var(--human-msg-text); white-space: pre-wrap; word-break: break-word; }
+.sent-bubble .sent-status { font-size: 10px; color: var(--green); white-space: nowrap; align-self: flex-end; }
+.sent-bubble .sent-status.sending { color: var(--yellow); }
+@keyframes sentFadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+
+/* Delivery status animation */
+@keyframes deliveryPulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+.delivery-sending { animation: deliveryPulse 0.8s infinite; }
+
+/* Quick action buttons */
+.quick-actions { display: flex; gap: 4px; margin-left: 8px; }
+.quick-action-btn { padding: 3px 8px; border-radius: 5px; border: 1px solid var(--border-active); background: var(--border); color: var(--text-muted); font-size: 10px; cursor: pointer; transition: all 0.12s; white-space: nowrap; }
+.quick-action-btn:hover { background: var(--border-active); color: var(--accent); border-color: #f0883e55; }
+.quick-action-btn.danger { border-color: #f8514944; }
+.quick-action-btn.danger:hover { color: var(--red); border-color: var(--red); }
+
+/* Markdown */
+.md-content h1,.md-content h2,.md-content h3,.md-content h4{margin:8px 0 4px;color:var(--text-primary);}
+.md-content h1{font-size:1.3em;} .md-content h2{font-size:1.15em;} .md-content h3{font-size:1.05em;} .md-content h4{font-size:1em;}
+.md-content pre{background:var(--bg-primary);border:1px solid var(--border);border-radius:6px;padding:10px;overflow-x:auto;margin:6px 0;font-size:0.85em;}
+.md-content code.inline-code{background:var(--bg-card);padding:1px 5px;border-radius:3px;font-size:0.9em;color:#7dd3fc;}
+.md-content ul{margin:4px 0;padding-left:20px;} .md-content li{margin:2px 0;} .md-content b{color:var(--text-primary);}
+.md-content hr{border:none;border-top:1px solid var(--border);margin:8px 0;} .md-content del{opacity:0.5;}
+
+::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--scrollbar); border-radius: 3px; } ::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-hover); }
+
+/* Search bar */
+.teams-search { padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.teams-search input { width: 100%; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border-active); background: var(--bg-input); color: var(--text-secondary); font-size: 12px; }
+.teams-search input:focus { outline: none; border-color: var(--accent); }
+.teams-search input::placeholder { color: var(--text-faint); }
+.search-mode-toggle { display: flex; gap: 4px; margin-top: 6px; }
+.search-mode-btn { padding: 2px 8px; border-radius: 10px; font-size: 10px; cursor: pointer; color: var(--text-dim); background: transparent; border: 1px solid var(--border-active); transition: all 0.12s; }
+.search-mode-btn:hover { color: var(--text-muted); }
+.search-mode-btn.active { background: var(--accent-bg); color: var(--accent); border-color: #f0883e55; }
+.search-results { max-height: 300px; overflow-y: auto; }
+.search-result-item { padding: 8px 12px; cursor: pointer; border-bottom: 1px solid var(--border-light); font-size: 12px; }
+.search-result-item:hover { background: var(--bg-tertiary); }
+.search-result-item .sr-name { color: var(--text-primary); }
+.search-result-item .sr-snippet { color: var(--text-muted); font-size: 11px; margin-top: 2px; }
+.search-result-item .sr-badge { font-size: 9px; padding: 1px 5px; border-radius: 3px; margin-left: 6px; }
+.sr-badge.archived { background: #6e768133; color: #6e7681; }
+
+/* Archive toggle bar */
+.archive-toggle-bar { display: flex; border-bottom: 1px solid var(--border); }
+.archive-tab { flex: 1; padding: 8px; text-align: center; font-size: 12px; cursor: pointer; color: var(--text-muted); transition: all 0.12s; border-bottom: 2px solid transparent; }
+.archive-tab:hover { color: var(--text-secondary); }
+.archive-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+.archive-tab .tab-count { font-size: 10px; background: var(--border-active); padding: 1px 6px; border-radius: 8px; margin-left: 4px; }
+
+/* Batch mode */
+.batch-bar { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--bg-tertiary); }
+.batch-bar .batch-info { font-size: 11px; color: var(--text-muted); flex: 1; }
+.batch-bar .batch-btn { padding: 4px 10px; border-radius: 6px; border: none; font-size: 11px; cursor: pointer; font-weight: 600; }
+.batch-bar .batch-btn.archive { background: #d2992233; color: var(--yellow); }
+.batch-bar .batch-btn.archive:hover { background: #d2992244; }
+.batch-bar .batch-btn.unarchive { background: #3fb95033; color: var(--green); }
+.batch-bar .batch-btn.unarchive:hover { background: #3fb95044; }
+.batch-bar .batch-btn.cancel { background: var(--border-active); color: var(--text-muted); }
+.batch-bar .batch-btn.cancel:hover { background: var(--scrollbar-hover); }
+.team-item .batch-check { width: 16px; height: 16px; border-radius: 4px; border: 1px solid var(--border-active); background: var(--bg-secondary); cursor: pointer; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 10px; color: var(--accent); }
+.team-item .batch-check.checked { background: var(--accent-bg); border-color: var(--accent); }
+
+/* Delete confirm modal */
+.delete-warning { background: #2a0f0f; border: 1px solid var(--red); border-radius: 8px; padding: 14px; margin-bottom: 14px; }
+.delete-warning .warn-icon { font-size: 24px; margin-bottom: 8px; }
+.delete-warning .warn-text { color: var(--red); font-size: 13px; font-weight: 600; }
+.delete-warning .warn-detail { color: var(--text-muted); font-size: 12px; margin-top: 6px; }
+.btn-danger { background: var(--red); border-color: var(--red); color: #fff; }
+.btn-danger:hover { background: #da3633; }
+
+.toast { position: fixed; bottom: 20px; right: 20px; background: var(--bg-card); border: 1px solid var(--border-active); border-radius: 8px; padding: 10px 16px; color: var(--text-primary); font-size: 13px; z-index: 200; animation: fadeIn 0.3s; }
+/* Recovery modal */
+.recover-spinner { width: 32px; height: 32px; border: 3px solid var(--border-active); border-top-color: var(--blue); border-radius: 50%; animation: spin 0.8s linear infinite; margin: 0 auto; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.recover-option-btn { display: block; width: 100%; cursor: pointer; transition: all 0.15s; }
+.recover-option-btn:hover { filter: brightness(1.2); transform: translateX(2px); }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+/* Theme switcher */
+.theme-switcher { display: flex; gap: 2px; background: var(--border); border-radius: 6px; padding: 2px; }
+.theme-btn { padding: 3px 8px; border-radius: 4px; font-size: 12px; cursor: pointer; border: none; background: transparent; color: var(--text-muted); transition: all 0.15s; }
+.theme-btn:hover { color: var(--text-primary); }
+.theme-btn.active { background: var(--bg-detail); color: var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,0.15); }
+</style>
+</head>
+<body>
+<div class="top-nav">
+  <span class="nav-title">Claude Cockpit</span>
+  <span class="nav-tab active">Teams</span>
+  <a href="/sessions" class="nav-tab">Sessions</a>
+  <div class="nav-right">
+    <div class="theme-switcher">
+      <button class="theme-btn" onclick="setTheme('light')" title="亮色模式">☀️</button>
+      <button class="theme-btn" onclick="setTheme('dark')" title="暗色模式">🌙</button>
+      <button class="theme-btn" onclick="setTheme('system')" title="跟随系统">💻</button>
+    </div>
+  </div>
+</div>
+<div class="app" id="app">
+  <div class="col-teams">
+    <div class="col-teams-header">
+      <span style="font-size:16px">#</span>
+      <h2>Teams</h2>
+      <span class="count" id="teamCount">0</span>
+      <span class="sse-indicator off" id="sseDot" title="实时连接"></span>
+    </div>
+    <div class="teams-search">
+      <input id="searchInput" placeholder="🔍 搜索 Teams..." oninput="onSearchInput()" onkeydown="if(event.key==='Escape'){clearSearch()}">
+      <div class="search-mode-toggle">
+        <span class="search-mode-btn active" id="searchModeName" onclick="setSearchMode('name')">名称</span>
+        <span class="search-mode-btn" id="searchModeContent" onclick="setSearchMode('content')">内容</span>
+      </div>
+    </div>
+    <div class="search-results" id="searchResults" style="display:none"></div>
+    <div class="archive-toggle-bar" id="archiveToggleBar">
+      <div class="archive-tab active" id="tabActive" onclick="switchArchiveView(false)">📋 活跃 <span class="tab-count" id="activeCount">0</span></div>
+      <div class="archive-tab" id="tabArchived" onclick="switchArchiveView(true)">📦 归档 <span class="tab-count" id="archivedCount">0</span></div>
+    </div>
+    <div class="batch-bar" id="batchBar" style="display:none">
+      <span class="batch-info"><span id="batchSelectedCount">0</span> 已选</span>
+      <button class="batch-btn archive" id="batchArchiveBtn" onclick="doBatchArchive()">📦 归档</button>
+      <button class="batch-btn unarchive" id="batchUnarchiveBtn" onclick="doBatchUnarchive()" style="display:none">📋 恢复</button>
+      <button class="batch-btn cancel" onclick="exitBatchMode()">取消</button>
+    </div>
+    <div class="teams-list" id="teamsList"></div>
+  </div>
+  <div class="col-members" id="colMembers">
+    <div class="col-members-header">
+      MEMBERS
+      <button class="btn" id="gridToggle" onclick="toggleGridMode()" title="多窗口编排视图">⊞ 多窗口</button>
+    </div>
+    <div class="members-list" id="membersList">
+      <div class="empty-state"><p>选择一个 Team</p></div>
+    </div>
+  </div>
+  <div class="col-messages" id="colMessages">
+    <div class="col-messages-header" id="messagesHeader">
+      <div>
+        <div class="member-title" id="msgTitle">Claude Teams Monitor</div>
+        <div class="msg-count" id="msgCount"></div>
+      </div>
+      <div class="actions" id="headerActions">
+        <button class="btn" id="sidebarToggleSingle" onclick="toggleSidebar()">▸ 收起侧栏</button>
+      </div>
+    </div>
+    <div class="messages-area" id="messagesArea">
+      <div class="empty-state"><div class="icon">💬</div><p>选择成员查看对话记录</p></div>
+    </div>
+    <div class="msg-input-bar" id="msgInputBar" style="display:none">
+      <span class="send-target" id="sendTargetLabel">→ team-lead</span>
+      <input id="msgInput" placeholder="发送消息给 agent..." autocomplete="off">
+      <button id="sendBtn" onclick="sendMsg()">发送</button>
+      <div class="mention-dropdown" id="mentionDropdown"></div>
+    </div>
+  </div>
+  <div class="grid-container" id="gridContainer">
+    <div class="grid-toolbar">
+      <span class="toolbar-label">布局：</span>
+      <button class="btn active" id="btnAutoLayout" onclick="setGridLayout('auto')">📐 均分</button>
+      <button class="btn" id="btnFreeLayout" onclick="setGridLayout('free')">✋ 自由</button>
+      <button class="btn" onclick="autoArrangeGrid()">🔄 重排</button>
+      <span style="flex:1"></span>
+      <span class="toolbar-label" id="closedPanelsLabel" style="display:none">已关闭：</span>
+      <span id="closedPanelsBtns"></span>
+      <button class="btn" id="sidebarToggle" onclick="toggleSidebar()">▸ 收起侧栏</button>
+      <button class="btn" id="fullscreenBtn" onclick="toggleFullscreen()">⊞ 全屏</button>
+    </div>
+    <div class="grid-canvas auto-layout" id="gridCanvas"></div>
+    <div class="shortcut-hint-bar" id="shortcutHintBar" style="display:none">
+      <span class="focused-label" id="focusedPanelLabel">未选中窗口</span>
+      <span><kbd>Tab</kbd> 切换窗口</span>
+      <span><kbd>Ctrl</kbd>+<kbd>Enter</kbd> 发送</span>
+      <span><kbd>Ctrl</kbd>+<kbd>1</kbd> 状态</span>
+      <span><kbd>Ctrl</kbd>+<kbd>2</kbd> 继续</span>
+      <span><kbd>Ctrl</kbd>+<kbd>3</kbd> 暂停</span>
+      <span><kbd>Ctrl</kbd>+<kbd>P</kbd> 计划</span>
+      <span><kbd>Ctrl</kbd>+<kbd>E</kbd> 执行</span>
+      <span><kbd>Ctrl</kbd>+<kbd>R</kbd> 审查</span>
+      <span><kbd>Ctrl</kbd>+<kbd>F</kbd> 聚焦</span>
+      <span><kbd>Ctrl</kbd>+<kbd>D</kbd> 总结</span>
+      <span><kbd>Ctrl</kbd>+<kbd>S</kbd> 停止</span>
+      <span><kbd>?</kbd> 帮助</span>
+    </div>
+  </div>
+</div>
+
+<div id="modalOverlay" class="modal-overlay" style="display:none" onclick="closeModal(event)">
+  <div class="modal" id="modalContent" onclick="event.stopPropagation()">
+    <h3>重命名 Team</h3>
+    <input id="renameInput" placeholder="输入自定义名称..." onkeydown="if(event.key==='Enter')doRename()">
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal()">取消</button>
+      <button class="btn btn-primary" onclick="doRename()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- Restart Team Modal -->
+<div id="restartModal" class="modal-overlay" style="display:none" onclick="closeRestartModal(event)">
+  <div class="modal" style="width:480px" onclick="event.stopPropagation()">
+    <h3>🔄 重启整个团队</h3>
+    <p style="color:var(--text-muted);font-size:13px;margin-bottom:12px">将为所有成员生成恢复上下文，写入 inbox。新会话启动后各成员自动读取上下文继续工作。</p>
+    <div id="restartMemberList" style="margin-bottom:14px"></div>
+    <div style="margin-bottom:14px">
+      <label style="color:var(--text-muted);font-size:12px">重启原因（可选）</label>
+      <input id="restartReason" placeholder="例：Lead 无响应超过10分钟" style="width:100%;padding:8px 12px;border-radius:6px;border:1px solid var(--border-active);background:var(--bg-secondary);color:var(--text-secondary);font-size:13px;margin-top:4px">
+    </div>
+    <div id="restartResult" style="display:none;margin-bottom:14px"></div>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeRestartModal()">取消</button>
+      <button class="btn" style="background:var(--accent);color:#fff" id="restartBtn" onclick="doTeamRestart()">🔄 确认重启</button>
+    </div>
+  </div>
+</div>
+
+<!-- Replace Member Modal -->
+<div id="replaceModal" class="modal-overlay" style="display:none" onclick="closeReplaceModal(event)">
+  <div class="modal" style="width:440px" onclick="event.stopPropagation()">
+    <h3>🔁 替换队友</h3>
+    <p style="color:var(--text-muted);font-size:13px;margin-bottom:12px">踢掉挂掉的队友，拉一个新的替代者继承其工作上下文。</p>
+    <div style="margin-bottom:10px">
+      <label style="color:var(--text-muted);font-size:12px">被替换的队友</label>
+      <div id="replaceOldName" style="color:var(--red);font-size:14px;font-weight:bold;margin-top:4px"></div>
+    </div>
+    <div style="margin-bottom:10px">
+      <label style="color:var(--text-muted);font-size:12px">新队友名称（留空自动加 -2 后缀）</label>
+      <input id="replaceNewName" placeholder="" style="width:100%;padding:8px 12px;border-radius:6px;border:1px solid var(--border-active);background:var(--bg-secondary);color:var(--text-secondary);font-size:13px;margin-top:4px">
+    </div>
+    <div id="replaceResult" style="display:none;margin-bottom:14px"></div>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeReplaceModal()">取消</button>
+      <button class="btn" style="background:var(--accent);color:#fff" id="replaceBtn" onclick="doReplaceMember()">🔁 确认替换</button>
+    </div>
+  </div>
+</div>
+
+<!-- Recovery Preview Modal -->
+<div id="recoveryModal" class="modal-overlay" style="display:none" onclick="closeRecoveryModal(event)">
+  <div class="modal" style="width:640px;max-height:80vh;overflow-y:auto" onclick="event.stopPropagation()">
+    <h3>📋 恢复上下文预览</h3>
+    <pre id="recoveryContent" style="background:var(--bg-secondary);padding:12px;border-radius:8px;font-size:12px;color:var(--text-secondary);white-space:pre-wrap;max-height:60vh;overflow-y:auto"></pre>
+    <div class="modal-actions" style="margin-top:12px">
+      <button class="btn" onclick="copyRecoveryPrompt()">📋 复制</button>
+      <button class="btn" onclick="closeRecoveryModal()">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- Member Recovery Modal (new multi-step flow) -->
+<div id="recoverModal" class="modal-overlay" style="display:none" onclick="closeRecoverModal(event)">
+  <div class="modal" style="width:500px;max-height:85vh;overflow-y:auto" onclick="event.stopPropagation()">
+    <h3 id="recoverTitle">🔄 恢复队友</h3>
+    <div id="recoverBody"></div>
+    <div id="recoverActions" class="modal-actions" style="margin-top:14px"></div>
+  </div>
+</div>
+
+<!-- Delete Confirm Modal -->
+<div id="deleteModal" class="modal-overlay" style="display:none" onclick="closeDeleteModal(event)">
+  <div class="modal" style="width:420px" onclick="event.stopPropagation()">
+    <h3>🗑️ 删除 Team</h3>
+    <div class="delete-warning">
+      <div class="warn-icon">⚠️</div>
+      <div class="warn-text">此操作不可恢复！</div>
+      <div class="warn-detail">将永久删除该 Team 的所有数据，包括配置、消息记录和快照。删除后无法恢复。</div>
+    </div>
+    <div style="margin-bottom:14px">
+      <div style="color:var(--text-muted);font-size:12px">即将删除：</div>
+      <div id="deleteTeamName" style="color:var(--red);font-size:15px;font-weight:bold;margin-top:4px"></div>
+      <div style="margin-top:6px;display:flex;align-items:center;gap:6px">
+        <span style="color:var(--text-muted);font-size:12px">Team ID:</span>
+        <code id="deleteTeamId" style="background:var(--bg-code);padding:3px 8px;border-radius:4px;font-size:13px;color:var(--accent);user-select:all;border:1px solid var(--border-active)"></code>
+        <button class="btn" onclick="copyDeleteTeamId()" style="font-size:10px;padding:2px 8px" title="复制 ID">📋 复制</button>
+      </div>
+      <div id="deleteTeamInfo" style="color:var(--text-muted);font-size:12px;margin-top:4px"></div>
+    </div>
+    <div style="margin-bottom:14px">
+      <label style="color:var(--text-muted);font-size:12px">请输入 Team ID 确认删除：</label>
+      <input id="deleteConfirmInput" placeholder="" style="width:100%;padding:8px 12px;border-radius:6px;border:1px solid var(--border-active);background:var(--bg-secondary);color:var(--text-secondary);font-size:13px;margin-top:4px" oninput="checkDeleteConfirm()">
+      <div id="deleteConfirmHint" style="font-size:11px;margin-top:4px;min-height:16px"></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeDeleteModal()">取消</button>
+      <button class="btn btn-danger" id="deleteConfirmBtn" onclick="doDeleteTeam()" disabled>🗑️ 永久删除</button>
+    </div>
+  </div>
+</div>
+
+<script>
+function getSystemTheme() { return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; }
+function applyTheme(theme) {
+  var resolved = theme === 'system' ? getSystemTheme() : theme;
+  document.documentElement.setAttribute('data-theme', resolved);
+  document.querySelectorAll('.theme-btn').forEach(function(btn) {
+    btn.classList.toggle('active', btn.getAttribute('onclick').indexOf("'" + theme + "'") !== -1);
+  });
+  // Re-render all views so inline TV.*() styles update
+  if(typeof PANEL_COLORS !== 'undefined') PANEL_COLORS = getPanelColors();
+  if(typeof renderTeams==='function') renderTeams();
+  if(typeof renderMembers==='function') renderMembers();
+  if(typeof renderMessages==='function' && typeof gridMode!=='undefined' && !gridMode) renderMessages();
+  if(typeof refreshGridPanels==='function' && typeof gridMode!=='undefined' && gridMode) refreshGridPanels();
+  if(typeof renderDetail==='function') renderDetail();
+}
+function setTheme(theme) {
+  localStorage.setItem('theme', theme);
+  applyTheme(theme);
+}
+(function(){
+  var saved = localStorage.getItem('theme') || 'dark';
+  applyTheme(saved);
+  window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', function() {
+    if (localStorage.getItem('theme') === 'system') applyTheme('system');
+  });
+})();
+</script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Claude Session Manager</title>
+<style>
+/* Theme variables */
+:root {
+  --bg-primary: #1a1a2e; --bg-secondary: #16162a; --bg-tertiary: #1a1a30;
+  --bg-detail: #1e1e36; --bg-card: #252545; --bg-input: #12122a;
+  --bg-code: #0d0d1a; --bg-user-msg: #1a2a1a;
+  --border: #2a2a4a; --border-light: #1e1e38; --border-active: #3a3a5a;
+  --text-primary: #e0e0e0; --text-secondary: #d4d4d4; --text-muted: #888;
+  --text-dim: #666; --text-faint: #555;
+  --accent: #f0883e; --accent-bg: #f0883e22;
+  --blue: #388bfd; --green: #3fb950; --yellow: #d29922; --red: #f85149;
+  --scrollbar: #3a3a5a; --scrollbar-hover: #4a4a6a;
+  --gradient-card: #252545; --gradient-user: #1a2a1a;
+}
+[data-theme="light"] {
+  --bg-primary: #f5f5f7; --bg-secondary: #eaeaef; --bg-tertiary: #ededf2;
+  --bg-detail: #ffffff; --bg-card: #f0f0f5; --bg-input: #ffffff;
+  --bg-code: #f8f8fa; --bg-user-msg: #e8f5e9;
+  --border: #d0d0d8; --border-light: #e0e0e8; --border-active: #c0c0cc;
+  --text-primary: #1a1a2e; --text-secondary: #333; --text-muted: #666;
+  --text-dim: #888; --text-faint: #aaa;
+  --accent: #e07020; --accent-bg: #e0702015;
+  --blue: #2563eb; --green: #16a34a; --yellow: #ca8a04; --red: #dc2626;
+  --scrollbar: #c0c0cc; --scrollbar-hover: #a0a0b0;
+  --gradient-card: #f0f0f5; --gradient-user: #e8f5e9;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: var(--bg-primary); color: var(--text-secondary); min-height: 100vh; }
+.app { display: flex; height: 100vh; }
+
+/* Top nav */
+.top-nav { position: fixed; top: 0; left: 0; right: 0; height: 40px; background: var(--bg-input); border-bottom: 1px solid var(--border); display: flex; align-items: center; padding: 0 16px; z-index: 100; gap: 12px; }
+.nav-tab { padding: 6px 16px; border-radius: 6px; font-size: 13px; color: var(--text-muted); cursor: pointer; text-decoration: none; transition: all 0.12s; }
+.nav-tab:hover { color: var(--text-secondary); background: var(--border); }
+.nav-tab.active { color: var(--accent); background: var(--accent-bg); }
+.nav-title { font-size: 14px; font-weight: 700; color: var(--text-primary); margin-right: 12px; }
+.nav-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.nav-stats { font-size: 11px; color: var(--text-dim); }
+
+/* Theme switcher */
+.theme-switcher { display: flex; gap: 2px; background: var(--border); border-radius: 6px; padding: 2px; }
+.theme-btn { padding: 3px 8px; border-radius: 4px; font-size: 12px; cursor: pointer; border: none; background: transparent; color: var(--text-muted); transition: all 0.15s; }
+.theme-btn:hover { color: var(--text-primary); }
+.theme-btn.active { background: var(--bg-detail); color: var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,0.15); }
+
+/* Main layout */
+.main { display: flex; margin-top: 40px; height: calc(100vh - 40px); }
+
+/* Col 1: Projects */
+.col-projects { width: 240px; min-width: 240px; background: var(--bg-secondary); border-right: 1px solid var(--border); display: flex; flex-direction: column; }
+.col-header { padding: 12px 14px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.col-header .count { background: var(--border-active); color: var(--text-muted); font-size: 10px; padding: 1px 7px; border-radius: 10px; }
+.project-list { flex: 1; overflow-y: auto; }
+.project-item { padding: 10px 14px; cursor: pointer; border-bottom: 1px solid var(--border-light); transition: background 0.12s; }
+.project-item:hover { background: var(--bg-tertiary); }
+.project-item.active { background: var(--border); border-left: 3px solid var(--accent); }
+.project-name { font-size: 13px; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.project-meta { font-size: 11px; color: var(--text-dim); margin-top: 3px; display: flex; gap: 8px; }
+.project-item.all-projects { border-bottom: 2px solid var(--border); }
+
+/* Col 2: Sessions */
+.col-sessions { width: 320px; min-width: 320px; background: var(--bg-tertiary); border-right: 1px solid var(--border); display: flex; flex-direction: column; }
+.search-bar { padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.search-bar input { width: 100%; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--border-active); background: var(--bg-input); color: var(--text-secondary); font-size: 12px; }
+.search-bar input:focus { outline: none; border-color: var(--accent); }
+.search-bar input::placeholder { color: var(--text-faint); }
+.session-list { flex: 1; overflow-y: auto; }
+.session-item { padding: 10px 14px; cursor: pointer; border-bottom: 1px solid var(--border-light); transition: background 0.12s; }
+.session-item:hover { background: var(--bg-card); }
+.session-item.active { background: var(--border); border-left: 3px solid var(--blue); }
+.session-title { font-size: 13px; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 280px; }
+.session-meta { font-size: 11px; color: var(--text-dim); margin-top: 3px; display: flex; gap: 8px; align-items: center; }
+.session-id { font-family: monospace; font-size: 11px; color: var(--text-faint); margin-top: 2px; }
+.status-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+.status-dot.active { background: var(--green); animation: pulse 2s infinite; }
+.status-dot.recent { background: var(--yellow); }
+.status-dot.inactive { background: #6e7681; }
+@keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+
+/* Col 3: Detail */
+.col-detail { flex: 1; display: flex; flex-direction: column; background: var(--bg-detail); }
+.detail-header { padding: 12px 20px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+.detail-title { font-size: 15px; font-weight: 600; color: var(--text-primary); }
+.detail-actions { display: flex; gap: 6px; }
+.btn { padding: 5px 12px; border-radius: 6px; border: 1px solid var(--border-active); background: var(--border); color: var(--text-secondary); font-size: 11px; cursor: pointer; transition: all 0.12s; }
+.btn:hover { background: var(--border-active); }
+.btn-primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+.btn-primary:hover { background: #2d7ae8; }
+.btn-warn { background: #f0883e22; border-color: #f0883e55; color: var(--accent); }
+.btn-warn:hover { background: #f0883e33; }
+.detail-body { flex: 1; overflow-y: auto; padding: 16px 20px; }
+
+/* Messages */
+.msg { margin-bottom: 14px; }
+.msg-role { font-size: 12px; font-weight: 600; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
+.msg-role.user { color: var(--green); }
+.msg-role.assistant { color: var(--blue); }
+.msg-text { font-size: 13px; line-height: 1.6; color: var(--text-secondary); white-space: pre-wrap; word-break: break-word; padding: 8px 12px; border-radius: 8px; background: var(--bg-card); }
+.msg.user .msg-text { background: var(--bg-user-msg); border: 1px solid #3fb95033; }
+.msg-tools { font-size: 11px; color: var(--text-muted); margin-top: 4px; padding-left: 12px; }
+.msg-tools code { background: var(--border); padding: 1px 5px; border-radius: 3px; color: var(--accent); }
+.msg-time { font-size: 10px; color: var(--text-faint); }
+.msg-text.collapsed { max-height: 200px; overflow: hidden; position: relative; }
+.msg-text.collapsed::after { content: ''; position: absolute; bottom: 0; left: 0; right: 0; height: 40px; background: linear-gradient(transparent, var(--gradient-card)); }
+.msg.user .msg-text.collapsed::after { background: linear-gradient(transparent, var(--gradient-user)); }
+.expand-btn { font-size: 11px; color: #58a6ff; cursor: pointer; margin-top: 2px; }
+.expand-btn:hover { text-decoration: underline; }
+
+/* Load more */
+.load-more { text-align: center; padding: 12px; }
+.load-more button { padding: 8px 24px; }
+
+/* Empty state */
+.empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; color: var(--text-faint); }
+.empty-state .icon { font-size: 40px; margin-bottom: 12px; }
+
+/* Modal */
+.modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center; z-index: 200; }
+.modal { background: var(--bg-detail); border: 1px solid var(--border-active); border-radius: 12px; padding: 24px; width: 700px; max-height: 85vh; overflow-y: auto; }
+.modal h3 { margin-bottom: 14px; color: var(--text-primary); font-size: 16px; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.modal pre { background: var(--bg-secondary); padding: 14px; border-radius: 8px; font-size: 12px; color: var(--text-secondary); white-space: pre-wrap; max-height: 50vh; overflow-y: auto; line-height: 1.5; }
+.modal .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+.modal .stat-item { background: var(--bg-card); padding: 10px; border-radius: 6px; }
+.modal .stat-label { font-size: 11px; color: var(--text-muted); }
+.modal .stat-value { font-size: 16px; font-weight: 600; color: var(--text-primary); margin-top: 2px; }
+.modal .cmd-box { background: var(--bg-code); border: 1px solid var(--border-active); border-radius: 6px; padding: 10px 14px; font-family: monospace; font-size: 12px; color: var(--green); margin: 8px 0; cursor: pointer; position: relative; }
+.modal .cmd-box:hover { border-color: var(--green); }
+.modal .cmd-box .copy-hint { position: absolute; right: 8px; top: 8px; font-size: 10px; color: var(--text-dim); font-family: sans-serif; transition: all 0.2s; }
+.modal .cmd-box .copy-hint.copied { color: var(--green); font-weight: 600; }
+
+/* Search results */
+.search-results { padding: 8px 0; }
+.search-result { padding: 8px 14px; cursor: pointer; border-bottom: 1px solid var(--border-light); }
+.search-result:hover { background: var(--bg-card); }
+.search-result .sr-session { font-size: 12px; color: var(--text-muted); }
+.search-result .sr-snippet { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+.search-result .sr-snippet mark { background: #f0883e44; color: var(--accent); padding: 0 2px; border-radius: 2px; }
+
+/* Toast */
+.toast { position: fixed; bottom: 20px; right: 20px; background: var(--bg-card); border: 1px solid var(--border-active); border-radius: 8px; padding: 10px 16px; color: var(--text-primary); font-size: 13px; z-index: 300; animation: fadeIn 0.3s; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--scrollbar); border-radius: 3px; } ::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-hover); }
+</style>
+</head>
+<body>
+<div class="top-nav">
+  <span class="nav-title">Claude Cockpit</span>
+  <a href="/" class="nav-tab">Teams</a>
+  <a href="/sessions" class="nav-tab active">Sessions</a>
+  <div class="nav-right">
+    <div class="theme-switcher">
+      <button class="theme-btn" onclick="setTheme('light')" title="亮色模式">☀️</button>
+      <button class="theme-btn" onclick="setTheme('dark')" title="暗色模式">🌙</button>
+      <button class="theme-btn" onclick="setTheme('system')" title="跟随系统">💻</button>
+    </div>
+    <span class="nav-stats" id="globalStats"></span>
+  </div>
+</div>
+
+<div class="main">
+  <div class="col-projects">
+    <div class="col-header">项目 <span class="count" id="projectCount">0</span></div>
+    <div class="project-list" id="projectList"></div>
+  </div>
+  <div class="col-sessions">
+    <div class="search-bar">
+      <input id="searchInput" placeholder="🔍 搜索会话..." oninput="onSearch()" onkeydown="if(event.key==='Escape'){clearSearch()}">
+    </div>
+    <div class="session-list" id="sessionList"></div>
+  </div>
+  <div class="col-detail">
+    <div class="detail-header" id="detailHeader" style="display:none">
+      <div>
+        <div class="detail-title" id="detailTitle"></div>
+        <div style="font-size:11px;color:#666;margin-top:2px" id="detailMeta"></div>
+      </div>
+      <div class="detail-actions" id="detailActions"></div>
+    </div>
+    <div class="detail-body" id="detailBody">
+      <div class="empty-state"><div class="icon">📋</div><p>选择一个会话查看详情</p></div>
+    </div>
+  </div>
+</div>
+
+<div id="modalOverlay" class="modal-overlay" style="display:none" onclick="closeModal(event)">
+  <div class="modal" id="modalContent" onclick="event.stopPropagation()"></div>
+</div>
+
+<script>
+// ========== Theme ==========
+function getSystemTheme() { return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; }
+function applyTheme(theme) {
+  var resolved = theme === 'system' ? getSystemTheme() : theme;
+  document.documentElement.setAttribute('data-theme', resolved);
+  document.querySelectorAll('.theme-btn').forEach(function(btn) {
+    btn.classList.toggle('active', btn.getAttribute('onclick').indexOf("'" + theme + "'") !== -1);
+  });
+}
+function setTheme(theme) {
+  localStorage.setItem('theme', theme);
+  applyTheme(theme);
+}
+(function initTheme() {
+  var saved = localStorage.getItem('theme') || 'dark';
+  applyTheme(saved);
+  window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', function() {
+    if (localStorage.getItem('theme') === 'system') applyTheme('system');
+  });
+})();
+
+let projects = [], sessions = [], currentProject = null, currentSession = null;
+let currentMessages = [], messageOffset = 0, messageTotal = 0;
+let searchTimer = null, searchMode = false;
+
+// ========== Init ==========
+async function init() {
+  await loadProjects();
+  await loadStats();
+}
+
+async function loadProjects() {
+  const data = await api('/api/sessions/projects');
+  projects = data || [];
+  renderProjects();
+}
+
+async function loadStats() {
+  const stats = await api('/api/sessions/stats');
+  if (stats) {
+    document.getElementById('globalStats').textContent =
+      `${stats.totalSessions} 会话 · ${stats.totalSizeHuman}`;
+  }
+}
+
+async function loadSessions(project) {
+  currentProject = project;
+  const params = project ? `?project=${encodeURIComponent(project)}` : '';
+  const data = await api('/api/sessions' + params);
+  sessions = data?.sessions || [];
+  renderSessions();
+  // Update project active state
+  document.querySelectorAll('.project-item').forEach(el => {
+    el.classList.toggle('active', el.dataset.project === (project || '__all__'));
+  });
+}
+
+async function loadSessionDetail(sessionId) {
+  currentSession = sessionId;
+  messageOffset = 0;
+  currentMessages = [];
+  // Update active state
+  document.querySelectorAll('.session-item').forEach(el => {
+    el.classList.toggle('active', el.dataset.id === sessionId);
+  });
+  // Load summary
+  const summary = await api(`/api/sessions/${sessionId}/summary`);
+  if (!summary) {
+    const header = document.getElementById('detailHeader');
+    header.style.display = 'flex';
+    document.getElementById('detailTitle').textContent = sessionId.slice(0, 12);
+    document.getElementById('detailMeta').textContent = '⚠️ 无法加载会话（文件可能已移动或删除）';
+    document.getElementById('detailActions').innerHTML = '';
+    document.getElementById('detailBody').innerHTML = '<div class="empty-state" style="padding:40px"><div class="icon">⚠️</div><p>无法读取此会话文件</p><p style="font-size:12px;color:#888;margin-top:8px">Session ID: ' + sessionId + '</p></div>';
+    return;
+  }
+  // Show header
+  const header = document.getElementById('detailHeader');
+  header.style.display = 'flex';
+  document.getElementById('detailTitle').textContent =
+    summary.firstUserMsg?.slice(0, 60) || summary.sessionId.slice(0, 8);
+  document.getElementById('detailMeta').textContent =
+    `${summary.totalMessages} 消息 · ${summary.model || ''} · ${summary.version || ''}`;
+
+  // Actions
+  document.getElementById('detailActions').innerHTML = `
+    <button class="btn" onclick="copyResumeId('${sessionId}', this)">📋 复制 Resume ID</button>
+    <button class="btn btn-primary" onclick="showRecovery('${sessionId}')">🔄 一键恢复</button>
+  `;
+
+  // Load messages
+  await loadMessages(sessionId, true);
+}
+
+async function loadMessages(sessionId, reset) {
+  if (reset) { messageOffset = 0; currentMessages = []; }
+  const data = await api(`/api/sessions/${sessionId}/messages?offset=${messageOffset}&limit=50`);
+  if (!data) return;
+  messageTotal = data.total;
+  currentMessages = currentMessages.concat(data.messages);
+  messageOffset += data.messages.length;
+  renderMessages();
+}
+
+// ========== Render ==========
+function renderProjects() {
+  const el = document.getElementById('projectList');
+  document.getElementById('projectCount').textContent = projects.length;
+  let html = `<div class="project-item all-projects ${!currentProject ? 'active' : ''}" data-project="__all__" onclick="loadSessions(null)">
+    <div class="project-name">📁 全部会话</div>
+    <div class="project-meta"><span>${projects.reduce((s, p) => s + p.count, 0)} 个会话</span></div>
+  </div>`;
+  for (const p of projects) {
+    const name = p.project.split('/').filter(Boolean).pop() || p.project;
+    const time = p.latestTimestamp ? timeAgo(p.latestTimestamp) : '';
+    html += `<div class="project-item ${currentProject === p.project ? 'active' : ''}" data-project="${esc(p.project)}" onclick="loadSessions('${esc(p.project)}')">
+      <div class="project-name">📁 ${esc(name)}</div>
+      <div class="project-meta"><span>${p.count} 会话</span><span>${humanSize(p.totalSize)}</span><span>${time}</span></div>
+    </div>`;
+  }
+  el.innerHTML = html;
+  // Auto-load all sessions
+  if (!currentProject) loadSessions(null);
+}
+
+function renderSessions() {
+  const el = document.getElementById('sessionList');
+  if (searchMode) return; // Don't overwrite search results
+  if (sessions.length === 0) {
+    el.innerHTML = '<div class="empty-state" style="padding:40px"><p>暂无会话</p></div>';
+    return;
+  }
+  let html = '';
+  for (const s of sessions) {
+    const title = s.display?.slice(0, 50) || s.sessionId.slice(0, 12);
+    const time = s.mtime ? timeAgo(s.mtime) : timeAgo(s.timestamp);
+    const size = humanSize(s.fileSize || 0);
+    const statusClass = s.isActive ? 'active' : (s.mtime && Date.now() - s.mtime < 30 * 60 * 1000 ? 'recent' : 'inactive');
+    html += `<div class="session-item ${currentSession === s.sessionId ? 'active' : ''}" data-id="${s.sessionId}" onclick="loadSessionDetail('${s.sessionId}')">
+      <div class="session-title"><span class="status-dot ${statusClass}"></span> ${esc(title)}</div>
+      <div class="session-meta"><span>${time}</span><span>${size}</span></div>
+      <div class="session-id">${s.sessionId.slice(0, 8)}</div>
+    </div>`;
+  }
+  el.innerHTML = html;
+}
+
+function renderMessages() {
+  const el = document.getElementById('detailBody');
+  let html = '';
+  for (const m of currentMessages) {
+    const roleClass = m.type;
+    const roleLabel = m.type === 'user' ? '👤 用户' : '🤖 助手';
+    const time = m.timestamp ? formatTime(m.timestamp) : '';
+    const text = m.text || '';
+    const needCollapse = text.length > 800;
+    html += `<div class="msg ${roleClass}">
+      <div class="msg-role ${roleClass}"><span>${roleLabel}</span><span class="msg-time">${time}</span></div>
+      <div class="msg-text ${needCollapse ? 'collapsed' : ''}" ${needCollapse ? 'onclick="toggleExpandFromText(this)"' : ''}>${esc(text)}</div>`;
+    if (m.toolCalls && m.toolCalls.length > 0) {
+      html += '<div class="msg-tools">';
+      for (const t of m.toolCalls) {
+        html += `<code>${esc(t.name)}</code>${t.file ? ' ' + esc(t.file) : ''} `;
+      }
+      html += '</div>';
+    }
+    if (needCollapse) {
+      html += `<span class="expand-btn" onclick="toggleExpand(this)">展开</span>`;
+    }
+    html += '</div>';
+  }
+  // Load more button
+  if (messageOffset < messageTotal) {
+    html += `<div class="load-more"><button class="btn" onclick="loadMessages('${currentSession}', false)">加载更多 (${messageOffset}/${messageTotal})</button></div>`;
+  }
+  el.innerHTML = html;
+}
+
+// ========== Search ==========
+function onSearch() {
+  clearTimeout(searchTimer);
+  const q = document.getElementById('searchInput').value.trim();
+  if (!q) { clearSearch(); return; }
+  searchTimer = setTimeout(() => doSearch(q), 300);
+}
+
+async function doSearch(q) {
+  searchMode = true;
+  const results = await api(`/api/sessions/search?q=${encodeURIComponent(q)}&limit=20`);
+  const el = document.getElementById('sessionList');
+  if (!results || results.length === 0) {
+    el.innerHTML = '<div class="empty-state" style="padding:40px"><p>无搜索结果</p></div>';
+    return;
+  }
+  let html = '<div class="search-results">';
+  for (const r of results) {
+    for (const m of r.matches) {
+      const snippet = esc(m.snippet).replace(new RegExp(esc(q), 'gi'), '<mark>$&</mark>');
+      html += `<div class="search-result" onclick="loadSessionDetail('${r.sessionId}')">
+        <div class="sr-session">${esc(r.display?.slice(0, 40) || r.sessionId.slice(0, 8))} · ${r.project?.split('/').pop()}</div>
+        <div class="sr-snippet">${snippet}</div>
+      </div>`;
+    }
+  }
+  html += '</div>';
+  el.innerHTML = html;
+}
+
+function clearSearch() {
+  document.getElementById('searchInput').value = '';
+  searchMode = false;
+  renderSessions();
+}
+
+// ========== Recovery ==========
+async function showRecovery(sessionId) {
+  const modal = document.getElementById('modalOverlay');
+  const content = document.getElementById('modalContent');
+  content.innerHTML = '<h3>⏳ 正在提取上下文...</h3><div style="text-align:center;padding:20px"><div style="width:32px;height:32px;border:3px solid #3a3a5a;border-top-color:#388bfd;border-radius:50%;animation:spin 0.8s linear infinite;margin:0 auto"></div></div>';
+  modal.style.display = 'flex';
+
+  const result = await api(`/api/sessions/${sessionId}/recover`, 'POST');
+  if (!result) {
+    content.innerHTML = '<h3>❌ 提取失败</h3><p style="color:#f85149">无法提取会话上下文</p><div class="modal-actions"><button class="btn" onclick="closeModal()">关闭</button></div>';
+    return;
+  }
+
+  content.innerHTML = `
+    <h3>🔄 会话恢复</h3>
+    <div class="stats-grid">
+      <div class="stat-item"><div class="stat-label">总消息数</div><div class="stat-value">${result.stats.totalMessages}</div></div>
+      <div class="stat-item"><div class="stat-label">修改文件数</div><div class="stat-value">${result.stats.filesModified}</div></div>
+      <div class="stat-item"><div class="stat-label">存档大小</div><div class="stat-value">${humanSize(result.archiveSize)}</div></div>
+      <div class="stat-item"><div class="stat-label">存档阶段</div><div class="stat-value">${result.archivePhases} 个阶段</div></div>
+    </div>
+
+    <p style="font-size:12px;color:#888;margin-bottom:8px">📁 完整存档已保存到:</p>
+    <div class="cmd-box" onclick="copyText(this.dataset.text, this)" data-text="${esc(result.archivePath)}">
+      ${esc(result.archivePath)}
+      <span class="copy-hint">点击复制</span>
+    </div>
+
+    <p style="font-size:12px;color:#888;margin:12px 0 8px">📋 步骤 1: 复制恢复命令，在终端打开新会话:</p>
+    <div class="cmd-box" onclick="copyText(this.dataset.text, this)" data-text="${esc(result.command)}">
+      ${esc(result.command)}
+      <span class="copy-hint">点击复制</span>
+    </div>
+
+    <p style="font-size:12px;color:#888;margin:12px 0 8px">📋 步骤 2: 粘贴以下恢复 Prompt 作为第一条消息:</p>
+    <pre id="recoveryPrompt">${esc(result.resumePrompt)}</pre>
+
+    <p style="font-size:12px;color:#666;margin-top:8px">💡 也可以尝试直接恢复原会话:</p>
+    <div class="cmd-box" onclick="copyText(this.dataset.text, this)" data-text="${esc(result.resumeCommand)}" style="color:#d29922">
+      ${esc(result.resumeCommand)}
+      <span class="copy-hint">点击复制</span>
+    </div>
+
+    <div class="modal-actions">
+      <button class="btn" onclick="copyText(document.getElementById('recoveryPrompt').textContent, this)">📋 复制恢复 Prompt</button>
+      <button class="btn" onclick="closeModal()">关闭</button>
+    </div>
+  `;
+}
+
+function copyResumeId(id, btn) {
+  copyText('claude --resume ' + id, btn);
+}
+
+// ========== Expand/Collapse ==========
+function toggleExpand(btn) {
+  var msgEl = btn.parentElement.querySelector('.msg-text');
+  if (msgEl) {
+    msgEl.classList.toggle('collapsed');
+    btn.textContent = msgEl.classList.contains('collapsed') ? '展开' : '收起';
+  }
+}
+
+function toggleExpandFromText(el) {
+  el.classList.toggle('collapsed');
+  var btn = el.parentElement.querySelector('.expand-btn');
+  if (btn) btn.textContent = el.classList.contains('collapsed') ? '展开' : '收起';
+}
+
+// ========== Helpers ==========
+async function api(url, method = 'GET', body) {
+  try {
+    const opts = { method };
+    if (body) { opts.headers = { 'Content-Type': 'application/json' }; opts.body = JSON.stringify(body); }
+    const r = await fetch(url, opts);
+    if (!r.ok) return null;
+    return await r.json();
+  } catch (e) { return null; }
+}
+
+function copyText(text, triggerEl) {
+  function onCopied() {
+    // Find the copy-hint element near the trigger
+    var hint = triggerEl && (triggerEl.querySelector('.copy-hint') || triggerEl.closest('.cmd-box')?.querySelector('.copy-hint'));
+    if (hint) {
+      var orig = hint.textContent;
+      hint.textContent = '✅ 已复制';
+      hint.classList.add('copied');
+      setTimeout(() => { hint.textContent = orig; hint.classList.remove('copied'); }, 1500);
+    } else if (triggerEl && triggerEl.tagName === 'BUTTON') {
+      var origText = triggerEl.textContent;
+      triggerEl.textContent = '✅ 已复制';
+      triggerEl.style.color = '#3fb950';
+      triggerEl.disabled = true;
+      setTimeout(() => { triggerEl.textContent = origText; triggerEl.style.color = ''; triggerEl.disabled = false; }, 1500);
+    } else {
+      showToast('✅ 已复制');
+    }
+  }
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(onCopied).catch(() => { copyFallback(text); onCopied(); });
+  } else {
+    copyFallback(text);
+    onCopied();
+  }
+}
+function copyFallback(text) {
+  var ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.cssText = 'position:fixed;left:-9999px;top:-9999px';
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand('copy'); }
+  catch (e) { showToast('❌ 复制失败，请手动复制'); }
+  document.body.removeChild(ta);
+}
+
+function showToast(msg) {
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2000);
+}
+
+function closeModal(e) {
+  if (e && e.target !== e.currentTarget) return;
+  document.getElementById('modalOverlay').style.display = 'none';
+}
+
+function esc(s) {
+  if (!s) return '';
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function timeAgo(ts) {
+  const ms = typeof ts === 'number' ? (ts > 1e12 ? ts : ts * 1000) : new Date(ts).getTime();
+  const diff = Date.now() - ms;
+  if (diff < 60000) return '刚刚';
+  if (diff < 3600000) return Math.floor(diff / 60000) + '分钟前';
+  if (diff < 86400000) return Math.floor(diff / 3600000) + '小时前';
+  return Math.floor(diff / 86400000) + '天前';
+}
+
+function formatTime(ts) {
+  try {
+    const d = new Date(ts);
+    return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  } catch (e) { return ''; }
+}
+
+function humanSize(bytes) {
+  if (!bytes) return '0B';
+  if (bytes < 1024) return bytes + 'B';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + 'KB';
+  return (bytes / (1024 * 1024)).toFixed(1) + 'MB';
+}
+
+// Keyboard shortcut: Escape to close modal
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeModal({ target: document.getElementById('modalOverlay'), currentTarget: document.getElementById('modalOverlay') });
+});
+
+init();
+</script>
+</body>
+</html>

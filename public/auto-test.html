@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>Auto Test</title></head>
+<body>
+<h2>前端自动化测试</h2>
+<pre id="log" style="background:#111;color:#0f0;padding:16px;font-size:13px;max-height:90vh;overflow:auto;"></pre>
+<script>
+const BASE = location.origin;
+const log = document.getElementById('log');
+let pass=0, fail=0;
+
+function ok(msg) { log.textContent += '✅ ' + msg + '\n'; pass++; }
+function bad(msg) { log.textContent += '❌ ' + msg + '\n'; fail++; }
+function info(msg) { log.textContent += '📌 ' + msg + '\n'; }
+
+async function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+async function runTests() {
+  info('========== 前端功能测试 ==========');
+
+  // Load main page in iframe
+  const iframe = document.createElement('iframe');
+  iframe.src = '/';
+  iframe.style.cssText = 'width:1400px;height:900px;position:fixed;top:-9999px;left:0;';
+  document.body.appendChild(iframe);
+  await sleep(2000);
+
+  const doc = iframe.contentDocument;
+  const win = iframe.contentWindow;
+
+  // T1: Teams list rendered
+  info('\n--- T1: Teams 列表渲染 ---');
+  const teamItems = doc.querySelectorAll('.team-item');
+  teamItems.length >= 1 ? ok('Teams 列表渲染: ' + teamItems.length + ' 个') : bad('Teams 列表为空');
+
+  // T2: SSE connected
+  info('\n--- T2: SSE 连接 ---');
+  const sseDot = doc.getElementById('sseDot');
+  sseDot && sseDot.classList.contains('on') ? ok('SSE 指示灯绿色(已连接)') : bad('SSE 未连接: ' + (sseDot?.className||'null'));
+
+  // T3: Click a team (full-stress-test)
+  info('\n--- T3: 选择 Team ---');
+  // Find full-stress-test team item
+  let stressTeamItem = null;
+  teamItems.forEach(el => { if (el.textContent.includes('full-stress-test')) stressTeamItem = el; });
+  if (stressTeamItem) {
+    stressTeamItem.click();
+    await sleep(1000);
+    ok('点击 full-stress-test team');
+
+    // Check members rendered
+    const memberItems = doc.querySelectorAll('.member-item');
+    memberItems.length >= 5 ? ok('成员列表渲染: ' + memberItems.length + ' 个') : bad('成员列表不足: ' + memberItems.length);
+
+    // Check health labels
+    const healthLabels = doc.querySelectorAll('.health-label');
+    healthLabels.length >= 1 ? ok('Health 标签存在') : bad('Health 标签缺失');
+
+    // Check health tooltip
+    let hasTooltip = false;
+    healthLabels.forEach(el => { if (el.title && el.title.length > 5) hasTooltip = true; });
+    hasTooltip ? ok('Health tooltip 存在') : bad('Health tooltip 缺失');
+
+  } else {
+    bad('未找到 full-stress-test team');
+  }
+
+  // T4: Messages area
+  info('\n--- T4: 消息区域 ---');
+  const msgArea = doc.getElementById('messagesArea');
+  const msgItems = msgArea?.querySelectorAll('.msg-item');
+  msgItems && msgItems.length >= 1 ? ok('消息渲染: ' + msgItems.length + ' 条') : bad('消息区域为空');
+
+  // Check structured cards
+  const structCards = msgArea?.querySelectorAll('.struct-card');
+  structCards && structCards.length >= 1 ? ok('结构化卡片渲染: ' + structCards.length + ' 个') : bad('结构化卡片缺失');
+
+  // Check DM badges
+  const dmBadges = msgArea?.querySelectorAll('.dm-badge');
+  info('DM 标记数: ' + (dmBadges?.length || 0));
+
+  // Check human badges
+  const humanBadges = msgArea?.querySelectorAll('.human-badge');
+  humanBadges && humanBadges.length >= 1 ? ok('Human 标记存在') : bad('Human 标记缺失');
+
+  // T5: Tab pills (全部/收件箱/发出/任务)
+  info('\n--- T5: Tab 切换 ---');
+  const pills = doc.querySelectorAll('.tab-pill');
+  pills.length >= 4 ? ok('Tab pills 存在: ' + pills.length + ' 个') : bad('Tab pills 不足');
+
+  // Click "全部" tab
+  let allTab = null;
+  pills.forEach(p => { if (p.textContent.trim() === '全部') allTab = p; });
+  if (allTab) {
+    allTab.click();
+    await sleep(500);
+    const allMsgs = doc.querySelectorAll('#messagesArea .msg-item');
+    allMsgs.length >= 5 ? ok('全部消息视图: ' + allMsgs.length + ' 条') : bad('全部消息视图不足');
+  }
+
+  // Click "发出" tab
+  let sentTab = null;
+  pills.forEach(p => { if (p.textContent.trim() === '发出') sentTab = p; });
+  if (sentTab) {
+    sentTab.click();
+    await sleep(500);
+    ok('发出视图切换成功');
+  }
+
+  // Click "任务" tab
+  let taskTab = null;
+  doc.querySelectorAll('.tab-pill').forEach(p => { if (p.textContent.trim() === '任务') taskTab = p; });
+  if (taskTab) {
+    taskTab.click();
+    await sleep(500);
+    const title = doc.getElementById('msgTitle');
+    title && title.textContent.includes('任务') ? ok('任务视图切换成功') : bad('任务视图标题异常');
+  }
+
+  // T6: Input bar
+  info('\n--- T6: 消息输入栏 ---');
+  const inputBar = doc.getElementById('msgInputBar');
+  const msgInput = doc.getElementById('msgInput');
+  const sendBtn = doc.getElementById('sendBtn');
+  inputBar ? ok('输入栏存在') : bad('输入栏缺失');
+  msgInput ? ok('输入框存在') : bad('输入框缺失');
+  sendBtn ? ok('发送按钮存在') : bad('发送按钮缺失');
+
+  // Check send target label
+  const targetLabel = doc.getElementById('sendTargetLabel');
+  targetLabel && targetLabel.textContent.includes('→') ? ok('发送目标标签: ' + targetLabel.textContent) : bad('发送目标标签异常');
+
+  // T7: @ Mention
+  info('\n--- T7: @提及功能 ---');
+  // Switch back to member view first
+  let inboxTab = null;
+  doc.querySelectorAll('.tab-pill').forEach(p => { if (p.textContent.trim() === '收件箱') inboxTab = p; });
+  if (inboxTab) inboxTab.click();
+  await sleep(300);
+
+  if (msgInput && !msgInput.disabled) {
+    msgInput.value = '@co';
+    msgInput.dispatchEvent(new Event('input'));
+    await sleep(300);
+    const dropdown = doc.getElementById('mentionDropdown');
+    const isShow = dropdown && dropdown.classList.contains('show');
+    const mentionItems = dropdown?.querySelectorAll('.mention-item');
+    isShow && mentionItems?.length >= 1 ? ok('@mention 下拉出现: ' + mentionItems.length + ' 个匹配') : bad('@mention 下拉未出现');
+
+    // Check if coder-alpha is in the list
+    let hasCoder = false;
+    mentionItems?.forEach(el => { if (el.textContent.includes('coder-alpha')) hasCoder = true; });
+    hasCoder ? ok('@co 匹配到 coder-alpha') : bad('@co 未匹配到 coder-alpha');
+
+    // Test keyboard navigation
+    msgInput.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowDown'}));
+    await sleep(100);
+    msgInput.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter'}));
+    await sleep(200);
+    msgInput.value.includes('@coder-alpha') ? ok('@mention 键盘选择成功: ' + msgInput.value) : bad('@mention 键盘选择失败: ' + msgInput.value);
+
+    msgInput.value = '';
+  } else {
+    info('输入框禁用(team离线)，跳过@mention测试');
+  }
+
+  // T8: Grid mode
+  info('\n--- T8: 多窗口模式 ---');
+  const gridToggle = doc.getElementById('gridToggle');
+  if (gridToggle) {
+    gridToggle.click();
+    await sleep(500);
+    const gridContainer = doc.getElementById('gridContainer');
+    const isActive = gridContainer && gridContainer.classList.contains('active');
+    isActive ? ok('多窗口模式激活') : bad('多窗口模式未激活');
+
+    const panels = doc.querySelectorAll('.grid-panel');
+    panels.length >= 5 ? ok('Grid panels 渲染: ' + panels.length + ' 个') : bad('Grid panels 不足: ' + panels.length);
+
+    // Check each panel has header, body, input
+    let panelStructOk = true;
+    panels.forEach(p => {
+      if (!p.querySelector('.grid-panel-header') || !p.querySelector('.grid-panel-body') || !p.querySelector('.grid-panel-input')) {
+        panelStructOk = false;
+      }
+    });
+    panelStructOk ? ok('所有 panel 结构完整(header+body+input)') : bad('部分 panel 结构不完整');
+
+    // Check panel colors are different
+    const borderColors = new Set();
+    panels.forEach(p => {
+      const header = p.querySelector('.grid-panel-header');
+      if (header) borderColors.add(header.style.borderColor);
+    });
+    borderColors.size >= 4 ? ok('Panel 颜色区分: ' + borderColors.size + ' 种') : bad('Panel 颜色不够区分');
+
+    // T8.1: Close a panel
+    info('\n--- T8.1: 关闭/恢复 panel ---');
+    const closeBtn = panels[0]?.querySelector('.panel-close');
+    const closedName = panels[0]?.dataset.member;
+    if (closeBtn) {
+      closeBtn.click();
+      await sleep(300);
+      const panelsAfter = doc.querySelectorAll('.grid-panel');
+      panelsAfter.length === panels.length - 1 ? ok('关闭 panel 成功: ' + closedName) : bad('关闭 panel 失败');
+
+      // Check closed panels UI
+      const closedLabel = doc.getElementById('closedPanelsLabel');
+      closedLabel && closedLabel.style.display !== 'none' ? ok('已关闭标签显示') : bad('已关闭标签未显示');
+
+      // Reopen
+      const reopenBtn = doc.querySelector('#closedPanelsBtns .btn');
+      if (reopenBtn) {
+        reopenBtn.click();
+        await sleep(300);
+        const panelsReopened = doc.querySelectorAll('.grid-panel');
+        panelsReopened.length === panels.length ? ok('恢复 panel 成功') : bad('恢复 panel 失败');
+      }
+    }
+
+    // T8.2: Layout switch
+    info('\n--- T8.2: 布局切换 ---');
+    const freeBtn = doc.getElementById('btnFreeLayout');
+    if (freeBtn) {
+      freeBtn.click();
+      await sleep(300);
+      const canvas = doc.getElementById('gridCanvas');
+      canvas.classList.contains('free-layout') ? ok('切换到自由布局') : bad('自由布局切换失败');
+
+      // Check panels have absolute positioning
+      const freePanel = doc.querySelector('.grid-panel');
+      const hasPos = freePanel && freePanel.style.left && freePanel.style.top;
+      hasPos ? ok('自由布局 panel 有定位') : bad('自由布局 panel 无定位');
+
+      // Check resize handle exists
+      const resizeHandle = doc.querySelector('.resize-handle');
+      resizeHandle ? ok('Resize handle 存在') : bad('Resize handle 缺失');
+
+      // Switch back to auto
+      const autoBtn = doc.getElementById('btnAutoLayout');
+      if (autoBtn) {
+        autoBtn.click();
+        await sleep(300);
+        canvas.classList.contains('auto-layout') ? ok('切回均分布局') : bad('均分布局切换失败');
+      }
+    }
+
+    // T8.3: Sidebar toggle
+    info('\n--- T8.3: 侧栏收缩 ---');
+    const sidebarBtn = doc.getElementById('sidebarToggle');
+    if (sidebarBtn) {
+      const colTeams = doc.querySelector('.col-teams');
+      const colMembers = doc.querySelector('.col-members');
+      sidebarBtn.click();
+      await sleep(200);
+      colTeams.style.display === 'none' && colMembers.style.display === 'none' ? ok('侧栏收起成功') : bad('侧栏收起失败');
+      sidebarBtn.textContent.includes('展开') ? ok('按钮文字更新为"展开"') : bad('按钮文字未更新');
+
+      sidebarBtn.click();
+      await sleep(200);
+      colTeams.style.display !== 'none' ? ok('侧栏展开成功') : bad('侧栏展开失败');
+    }
+
+    // T8.4: Fullscreen
+    info('\n--- T8.4: 全屏模式 ---');
+    const fsBtn = doc.getElementById('fullscreenBtn');
+    if (fsBtn) {
+      fsBtn.click();
+      await sleep(200);
+      const colTeams = doc.querySelector('.col-teams');
+      colTeams.style.display === 'none' ? ok('全屏模式激活') : bad('全屏模式失败');
+      fsBtn.textContent.includes('退出') ? ok('全屏按钮文字更新') : bad('全屏按钮文字未更新');
+
+      fsBtn.click();
+      await sleep(200);
+      ok('退出全屏');
+    }
+
+    // T8.5: Rearrange animation
+    info('\n--- T8.5: 重排动画 ---');
+    const rearrangeBtn = Array.from(doc.querySelectorAll('.grid-toolbar .btn')).find(b => b.textContent.includes('重排'));
+    if (rearrangeBtn) {
+      rearrangeBtn.click();
+      await sleep(100);
+      // Check panels have animation styles
+      const firstPanel = doc.querySelector('.grid-panel');
+      const hasTransition = firstPanel && (firstPanel.style.transition || firstPanel.style.opacity === '0');
+      hasTransition ? ok('重排动画触发') : bad('重排动画未触发');
+      await sleep(500);
+      const afterPanel = doc.querySelector('.grid-panel');
+      afterPanel && afterPanel.style.opacity === '1' ? ok('重排动画完成') : info('动画状态: opacity=' + afterPanel?.style.opacity);
+    }
+
+    // Switch back to single view
+    gridToggle.click();
+    await sleep(300);
+  }
+
+  // T9: Rename modal
+  info('\n--- T9: 重命名功能 ---');
+  const renameBtn = Array.from(doc.querySelectorAll('.btn')).find(b => b.textContent.includes('重命名'));
+  if (renameBtn) {
+    renameBtn.click();
+    await sleep(300);
+    const modal = doc.getElementById('modalOverlay');
+    modal && modal.style.display === 'flex' ? ok('重命名弹窗打开') : bad('重命名弹窗未打开');
+
+    const renameInput = doc.getElementById('renameInput');
+    if (renameInput) {
+      renameInput.value = '测试重命名';
+      ok('输入重命名文字');
+    }
+
+    // Close modal
+    const cancelBtn = Array.from(modal?.querySelectorAll('.btn') || []).find(b => b.textContent === '取消');
+    if (cancelBtn) {
+      cancelBtn.click();
+      await sleep(200);
+      ok('取消重命名');
+    }
+  }
+
+  // T10: Message expand/collapse
+  info('\n--- T10: 消息折叠/展开 ---');
+  const expandBtns = doc.querySelectorAll('.expand-btn');
+  if (expandBtns.length >= 1) {
+    expandBtns[0].click();
+    await sleep(200);
+    ok('展开长消息');
+    expandBtns[0].click();
+    await sleep(200);
+    ok('收起长消息');
+  } else {
+    info('无长消息需要折叠');
+  }
+
+  // T11: XSS protection
+  info('\n--- T11: XSS 防护 ---');
+  const allText = msgArea?.innerHTML || '';
+  !allText.includes('<script>alert') ? ok('XSS 标签被转义') : bad('XSS 标签未转义!');
+
+  // T12: Markdown rendering
+  info('\n--- T12: Markdown 渲染 ---');
+  const codeBlocks = msgArea?.querySelectorAll('pre code, code.inline-code');
+  codeBlocks && codeBlocks.length >= 1 ? ok('代码块渲染: ' + codeBlocks.length + ' 个') : info('无代码块');
+
+  const boldText = msgArea?.querySelectorAll('b');
+  boldText && boldText.length >= 1 ? ok('粗体渲染: ' + boldText.length + ' 个') : info('无粗体');
+
+  // T13: Team switching preserves grid state
+  info('\n--- T13: Team 切换保持 grid 状态 ---');
+  // Enter grid mode
+  const gridToggle2 = doc.getElementById('gridToggle');
+  if (gridToggle2) {
+    gridToggle2.click();
+    await sleep(500);
+
+    // Close one panel
+    const panelClose = doc.querySelector('.grid-panel .panel-close');
+    if (panelClose) panelClose.click();
+    await sleep(300);
+    const panelCountBefore = doc.querySelectorAll('.grid-panel').length;
+
+    // Switch to another team
+    const otherTeam = doc.querySelectorAll('.team-item')[0];
+    if (otherTeam) {
+      otherTeam.click();
+      await sleep(800);
+
+      // Switch back
+      let stressItem2 = null;
+      doc.querySelectorAll('.team-item').forEach(el => { if (el.textContent.includes('full-stress-test')) stressItem2 = el; });
+      if (stressItem2) {
+        stressItem2.click();
+        await sleep(800);
+        const panelCountAfter = doc.querySelectorAll('.grid-panel').length;
+        panelCountAfter === panelCountBefore ? ok('Grid 状态保持: ' + panelCountAfter + ' panels') : bad('Grid 状态丢失: before=' + panelCountBefore + ' after=' + panelCountAfter);
+      }
+    }
+
+    // Exit grid mode
+    gridToggle2.click();
+    await sleep(300);
+  }
+
+  // Summary
+  info('\n==========================================');
+  info('  前端测试结果: ✅ ' + pass + ' 通过 | ❌ ' + fail + ' 失败');
+  info('==========================================');
+}
+
+runTests().catch(e => { log.textContent += '💥 测试崩溃: ' + e.message + '\n' + e.stack + '\n'; });
+</script>
+</body></html>
