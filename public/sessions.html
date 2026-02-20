@@ -263,7 +263,15 @@ async function loadSessionDetail(sessionId) {
   });
   // Load summary
   const summary = await api(`/api/sessions/${sessionId}/summary`);
-  if (!summary) return;
+  if (!summary) {
+    const header = document.getElementById('detailHeader');
+    header.style.display = 'flex';
+    document.getElementById('detailTitle').textContent = sessionId.slice(0, 12);
+    document.getElementById('detailMeta').textContent = '⚠️ 无法加载会话（文件可能已移动或删除）';
+    document.getElementById('detailActions').innerHTML = '';
+    document.getElementById('detailBody').innerHTML = '<div class="empty-state" style="padding:40px"><div class="icon">⚠️</div><p>无法读取此会话文件</p><p style="font-size:12px;color:#888;margin-top:8px">Session ID: ' + sessionId + '</p></div>';
+    return;
+  }
   // Show header
   const header = document.getElementById('detailHeader');
   header.style.display = 'flex';

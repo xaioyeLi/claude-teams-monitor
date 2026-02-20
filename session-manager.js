@@ -61,12 +61,15 @@ SessionManager.prototype.rebuildIndex = function() {
       var existing = this.index.get(entry.sessionId);
       if (!existing || entry.timestamp > existing.timestamp) {
         var computedKey = this.projectToKey(entry.project);
-        // Verify the computed key matches an actual directory;
+        // Verify the computed key matches an actual session file;
         // if not, search for the session file in all project dirs
-        if (computedKey && fs.existsSync(this.projectsDir)) {
-          var computedDir = path.join(this.projectsDir, computedKey);
-          if (!fs.existsSync(computedDir) || !fs.existsSync(path.join(computedDir, entry.sessionId + '.jsonl'))) {
-            // Fallback: scan project dirs for this session
+        if (fs.existsSync(this.projectsDir)) {
+          var needFallback = !computedKey;
+          if (!needFallback) {
+            var computedDir = path.join(this.projectsDir, computedKey);
+            needFallback = !fs.existsSync(computedDir) || !fs.existsSync(path.join(computedDir, entry.sessionId + '.jsonl'));
+          }
+          if (needFallback) {
             var found = this._findProjectKeyForSession(entry.sessionId);
             if (found) computedKey = found;
           }
@@ -173,16 +176,18 @@ SessionManager.prototype._findProjectKeyForSession = function(sessionId) {
 };
 
 SessionManager.prototype.getSessionFilePath = function(sessionId, projectKey) {
-  if (!projectKey) {
-    if (!fs.existsSync(this.projectsDir)) return null;
-    var dirs = fs.readdirSync(this.projectsDir);
-    for (var i = 0; i < dirs.length; i++) {
-      var p = path.join(this.projectsDir, dirs[i], sessionId + '.jsonl');
-      if (fs.existsSync(p)) return p;
-    }
-    return null;
+  if (projectKey) {
+    var direct = path.join(this.projectsDir, projectKey, sessionId + '.jsonl');
+    if (fs.existsSync(direct)) return direct;
   }
-  return path.join(this.projectsDir, projectKey, sessionId + '.jsonl');
+  // Fallback: scan all project dirs
+  if (!fs.existsSync(this.projectsDir)) return null;
+  var dirs = fs.readdirSync(this.projectsDir);
+  for (var i = 0; i < dirs.length; i++) {
+    var p = path.join(this.projectsDir, dirs[i], sessionId + '.jsonl');
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
 };
 
 SessionManager.prototype.listSessions = function(opts) {

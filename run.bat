@@ -33,8 +33,11 @@ if not defined CLAUDE_DIR (
 )
 
 echo Claude data dir: %CLAUDE_DIR%
-echo Starting server on http://localhost:3456
+echo Starting server on http://127.0.0.1:3456
 echo.
+
+:: Open browser
+start http://127.0.0.1:3456
 
 :: Start server
 node server.js

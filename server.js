@@ -1401,7 +1401,7 @@ app.use((err, req, res, next) => {
 
 // Start server
 app.listen(PORT, '0.0.0.0', () => {
-  console.log(`\n🚀 Claude Teams Monitor running at http://0.0.0.0:${PORT}`);
+  console.log(`\n🚀 Claude Teams Monitor running at http://127.0.0.1:${PORT}`);
   console.log(`   Open http://localhost:${PORT} in your browser\n`);
   startWatching();
   tracker.startPolling();
