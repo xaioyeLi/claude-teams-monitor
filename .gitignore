@@ -1,0 +1,10 @@
+node_modules/
+.env
+*.log
+snapshots/
+.DS_Store
+Thumbs.db
+session-archives/
+team-archives.json
+team-names.json
+stress-test*.sh
